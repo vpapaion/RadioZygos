@@ -1,0 +1,46 @@
+name: iPhone
+on:
+  push:
+    branches: [ios]
+    paths: ['ios/**', '.github/workflows/iphone.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: command -v xcodegen || brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project RadioZygos.xcodeproj -scheme RadioZygos -configuration Release -destination 'generic/platform=iOS' -derivedDataPath out CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R out/Build/Products/Release-iphoneos/RadioZygos.app Payload/
+          plutil -lint Payload/RadioZygos.app/Info.plist
+          test -x Payload/RadioZygos.app/RadioZygos
+          zip -qr RadioZygos-unsigned.ipa Payload
+          unzip -t RadioZygos-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iPhone
+          path: ios/RadioZygos-unsigned.ipa
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: iPhone
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create ios-1.0 --prerelease --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Ράδιο Ζυγός για iPhone · 1.0 (unsigned)" --notes "iOS 16+. Απαιτείται υπογραφή Apple πριν την εγκατάσταση. Δεν εγκαθίσταται από το Safari." RadioZygos-unsigned.ipa
